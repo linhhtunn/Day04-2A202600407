@@ -1,4 +1,4 @@
-# Process Log - TravelBuddy Agent
+# Test Results - TravelBuddy Agent
 
 ## Runtime Chat Log
 

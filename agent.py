@@ -16,13 +16,13 @@ from anthropic import NotFoundError as AnthropicNotFoundError
 from tools import search_flights, search_hotels, calculate_budget
 
 
-LOG_FILE = Path(__file__).with_name("process_log.md")
+LOG_FILE = Path(__file__).with_name("test_results.md")
 logger = logging.getLogger("travelbuddy_agent")
 logger.setLevel(logging.INFO)
 
 if not LOG_FILE.exists() or LOG_FILE.stat().st_size == 0:
     LOG_FILE.write_text(
-        "# Process Log - TravelBuddy Agent\n\n## Runtime Chat Log\n\n",
+        "# Test Results - TravelBuddy Agent\n\n## Runtime Chat Log\n\n",
         encoding="utf-8",
     )
 elif "## Runtime Chat Log" not in LOG_FILE.read_text(encoding="utf-8"):
