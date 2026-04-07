@@ -1,0 +1,156 @@
+from typing import Annotated
+from typing_extensions import TypedDict
+from pathlib import Path
+import json
+import logging
+import os
+
+from langgraph.graph import StateGraph, START, END
+from langgraph.graph.message import add_messages
+from langgraph.prebuilt import ToolNode, tools_condition
+from langchain_core.messages import SystemMessage
+from langchain_openai import ChatOpenAI
+from langchain_anthropic import ChatAnthropic
+from anthropic import NotFoundError as AnthropicNotFoundError
+
+from tools import search_flights, search_hotels, calculate_budget
+
+
+LOG_FILE = Path(__file__).with_name("process_log.md")
+logger = logging.getLogger("travelbuddy_agent")
+logger.setLevel(logging.INFO)
+
+if not LOG_FILE.exists() or LOG_FILE.stat().st_size == 0:
+    LOG_FILE.write_text(
+        "# Process Log - TravelBuddy Agent\n\n## Runtime Chat Log\n\n",
+        encoding="utf-8",
+    )
+elif "## Runtime Chat Log" not in LOG_FILE.read_text(encoding="utf-8"):
+    with LOG_FILE.open("a", encoding="utf-8") as log_file:
+        log_file.write("\n## Runtime Chat Log\n\n")
+
+if not logger.handlers:
+    file_handler = logging.FileHandler(LOG_FILE, encoding="utf-8")
+    file_handler.setFormatter(logging.Formatter("- %(asctime)s | %(message)s"))
+    logger.addHandler(file_handler)
+    logger.propagate = False
+
+
+def load_env_file() -> None:
+    env_path = Path(__file__).with_name(".env")
+    if not env_path.exists():
+        return
+
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+load_env_file()
+
+# 1. Đọc System Prompt
+with open(Path(__file__).with_name("system_prompt.txt"), "r", encoding="utf-8") as f:
+    SYSTEM_PROMPT = f.read()
+
+
+# 2. Khai báo State
+class AgentState(TypedDict):
+    messages: Annotated[list, add_messages]
+
+
+# 3. Khởi tạo LLM và Tools
+tools_list = [search_flights, search_hotels, calculate_budget]
+
+anthropic_api_key = os.getenv("ANTHROPIC_API_KEY")
+openai_api_key = os.getenv("OPENAI_API_KEY")
+claude_model = os.getenv("CLAUDE_MODEL", "claude-3-5-sonnet-20241022")
+openai_model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+
+if anthropic_api_key:
+    llm = ChatAnthropic(model=claude_model)
+elif openai_api_key and openai_api_key.startswith("sk-ant-"):
+    os.environ.setdefault("ANTHROPIC_API_KEY", openai_api_key)
+    llm = ChatAnthropic(model=claude_model)
+elif openai_api_key:
+    llm = ChatOpenAI(model=openai_model)
+else:
+    raise RuntimeError("Thiếu ANTHROPIC_API_KEY hoặc OPENAI_API_KEY trong file .env")
+
+llm_with_tools = llm.bind_tools(tools_list)
+
+
+# 4. Agent Node
+def agent_node(state: AgentState):
+    messages = state["messages"]
+    if not messages or not isinstance(messages[0], SystemMessage):
+        messages = [SystemMessage(content=SYSTEM_PROMPT)] + messages
+
+    response = llm_with_tools.invoke(messages)
+
+    # === LOGGING ===
+    if response.tool_calls:
+        logger.info("Agent decision: gọi tool")
+        for tc in response.tool_calls:
+            logger.info("Tool call: %s | args=%s", tc["name"], json.dumps(tc["args"], ensure_ascii=False))
+            print(f"Gọi tool: {tc['name']} ({tc['args']})")
+    else:
+        logger.info("Agent decision: không gọi tool (đây có thể là lượt tổng hợp sau khi tool đã chạy)")
+        print("Trả lời trực tiếp")
+
+    return {"messages": [response]}
+
+
+# 5. Xây dựng Graph
+builder = StateGraph(AgentState)
+builder.add_node("agent", agent_node)
+tool_node = ToolNode(tools_list)
+builder.add_node("tools", tool_node)
+
+builder.add_edge(START, "agent")
+builder.add_conditional_edges("agent", tools_condition)
+builder.add_edge("tools", "agent")
+
+graph = builder.compile()
+
+
+# 6. Chat loop
+if __name__ == "__main__":
+    print("=" * 60)
+    print("TravelBuddy - Trợ lý Du lịch Thông minh")
+    print("Gõ 'quit' để thoát")
+    print("=" * 60)
+
+    while True:
+        user_input = input("\nBạn: ").strip()
+        if user_input.lower() in ("quit", "exit", "q"):
+            break
+
+        print("\nTravelBuddy đang suy nghĩ...")
+        logger.info("User input: %s", user_input)
+        try:
+            result = graph.invoke({"messages": [("human", user_input)]})
+            final = result["messages"][-1]
+            tool_calls_in_turn = []
+            for message in result["messages"]:
+                if getattr(message, "tool_calls", None):
+                    tool_calls_in_turn.extend(message.tool_calls)
+
+            logger.info("Turn summary: tool_used=%s | tool_calls=%s", bool(tool_calls_in_turn), json.dumps(tool_calls_in_turn, ensure_ascii=False))
+            logger.info("Final output: %s", final.content)
+            print(f"\nTravelBuddy: {final.content}")
+        except AnthropicNotFoundError:
+            logger.info(
+                "Final output: Model Claude '%s' không tồn tại hoặc tài khoản của bạn chưa có quyền dùng model này.",
+                claude_model,
+            )
+            print(
+                f"Model Claude '{claude_model}' không tồn tại hoặc tài khoản của bạn chưa có quyền dùng model này. "
+                "Hãy đổi CLAUDE_MODEL trong .env sang một model hợp lệ."
+            )
+        except Exception as exc:
+            logger.exception("Final output: lỗi khi chạy agent - %s", exc)
+            print(f"\nTravelBuddy gặp lỗi: {exc}")
