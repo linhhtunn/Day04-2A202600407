@@ -67,3 +67,27 @@ Bạn có muốn tôi tìm thêm về khách sạn tại Đà Nẵng hoặc có 
 - 2026-04-07 16:15:28,455 | Agent decision: không gọi tool (đây có thể là lượt tổng hợp sau khi tool đã chạy)
 - 2026-04-07 16:20:21,185 | Agent decision: không gọi tool (đây có thể là lượt tổng hợp sau khi tool đã chạy)
 - 2026-04-07 16:25:11,038 | Agent decision: không gọi tool (đây có thể là lượt tổng hợp sau khi tool đã chạy)
+- 2026-04-07 16:40:58,891 | Agent decision: gọi tool
+- 2026-04-07 16:40:58,892 | Tool call: search_flights | args={"origin": "Hà Nội", "destination": "Phú Quốc"}
+- 2026-04-07 16:40:59,916 | Agent decision: gọi tool
+- 2026-04-07 16:40:59,916 | Tool call: calculate_budget | args={"total_budget": 5000000, "expenses": "Chuyến bay: 1100000"}
+- 2026-04-07 16:41:01,366 | Agent decision: gọi tool
+- 2026-04-07 16:41:01,367 | Tool call: search_hotels | args={"city": "Phú Quốc", "max_price_per_night": 1950000}
+- 2026-04-07 16:41:11,514 | Agent decision: không gọi tool (đây có thể là lượt tổng hợp sau khi tool đã chạy)
+- 2026-04-07 16:45:00,644 | Agent decision: gọi tool
+- 2026-04-07 16:45:00,644 | Tool call: search_flights | args={"origin": "Hà Nội", "destination": "Phú Quốc"}
+- 2026-04-07 16:45:00,645 | Tool call: search_hotels | args={"city": "Phú Quốc", "max_price_per_night": 2500000}
+- 2026-04-07 16:45:12,156 | Agent decision: tổng hợp kết quả từ tool
+- 2026-04-07 16:46:06,959 | Agent decision: không gọi tool
+- 2026-04-07 16:49:42,277 | Agent decision: gọi tool
+- 2026-04-07 16:49:42,277 | Tool call: search_flights | args={"origin": "Hà Nội", "destination": "Phú Quốc"}
+- 2026-04-07 16:49:42,278 | Tool call: search_hotels | args={"city": "Phú Quốc", "max_price_per_night": 2500000}
+- 2026-04-07 16:50:00,811 | Agent decision: tổng hợp kết quả từ tool | tool_count=2 | tools=["search_flights", "search_hotels"]
+- 2026-04-07 17:02:08,523 | Agent decision: không gọi tool
+- 2026-04-07 17:02:57,193 | Agent decision: gọi tool
+- 2026-04-07 17:02:57,193 | Tool call: search_flights | args={"origin": "Hà Nội", "destination": "Đà Nẵng"}
+- 2026-04-07 17:03:06,616 | Agent decision: tổng hợp kết quả từ tool | tool_count=1 | tools=["search_flights"]
+- 2026-04-07 17:03:45,029 | Agent decision: gọi tool
+- 2026-04-07 17:03:45,029 | Tool call: search_flights | args={"origin": "Hà Nội", "destination": "Phú Quốc"}
+- 2026-04-07 17:03:45,029 | Tool call: search_hotels | args={"city": "Phú Quốc", "max_price_per_night": 2500000}
+- 2026-04-07 17:03:59,655 | Agent decision: tổng hợp kết quả từ tool | tool_count=2 | tools=["search_flights", "search_hotels"]

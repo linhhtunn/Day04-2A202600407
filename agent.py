@@ -8,7 +8,7 @@ import os
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from langchain_anthropic import ChatAnthropic
 from anthropic import NotFoundError as AnthropicNotFoundError
@@ -37,6 +37,9 @@ if not logger.handlers:
 
 
 def load_env_file() -> None:
+    """Nạp biến môi trường từ file .env cùng thư mục dự án.
+    Hàm này chỉ gán giá trị khi biến chưa tồn tại trong môi trường hiện tại.
+    """
     env_path = Path(__file__).with_name(".env")
     if not env_path.exists():
         return
@@ -51,6 +54,19 @@ def load_env_file() -> None:
 
 
 load_env_file()
+
+
+def get_trailing_tool_names(messages: list) -> list[str]:
+    """Lấy danh sách tên tool ở cụm ToolMessage gần nhất cuối danh sách.
+    Dùng để nhận biết lượt hiện tại đang tổng hợp kết quả sau khi tool chạy.
+    """
+    names = []
+    for message in reversed(messages):
+        if not isinstance(message, ToolMessage):
+            break
+        names.append(getattr(message, "name", "unknown_tool"))
+    names.reverse()
+    return names
 
 # 1. Đọc System Prompt
 with open(Path(__file__).with_name("system_prompt.txt"), "r", encoding="utf-8") as f:
@@ -85,10 +101,17 @@ llm_with_tools = llm.bind_tools(tools_list)
 
 # 4. Agent Node
 def agent_node(state: AgentState):
+    """Node xử lý chính của agent trong LangGraph.
+    Chức năng:
+    - Chèn System Prompt nếu thiếu.
+    - Gọi LLM đã bind tool để quyết định hành động tiếp theo.
+    - Ghi log quyết định: gọi tool, tổng hợp sau tool, hoặc trả lời trực tiếp.
+    """
     messages = state["messages"]
     if not messages or not isinstance(messages[0], SystemMessage):
         messages = [SystemMessage(content=SYSTEM_PROMPT)] + messages
 
+    trailing_tool_names = get_trailing_tool_names(messages)
     response = llm_with_tools.invoke(messages)
 
     # === LOGGING ===
@@ -97,8 +120,15 @@ def agent_node(state: AgentState):
         for tc in response.tool_calls:
             logger.info("Tool call: %s | args=%s", tc["name"], json.dumps(tc["args"], ensure_ascii=False))
             print(f"Gọi tool: {tc['name']} ({tc['args']})")
+    elif trailing_tool_names:
+        logger.info(
+            "Agent decision: tổng hợp kết quả từ tool | tool_count=%s | tools=%s",
+            len(trailing_tool_names),
+            json.dumps(trailing_tool_names, ensure_ascii=False),
+        )
+        print("Tổng hợp kết quả từ tool")
     else:
-        logger.info("Agent decision: không gọi tool (đây có thể là lượt tổng hợp sau khi tool đã chạy)")
+        logger.info("Agent decision: không gọi tool")
         print("Trả lời trực tiếp")
 
     return {"messages": [response]}
@@ -134,12 +164,25 @@ if __name__ == "__main__":
         try:
             result = graph.invoke({"messages": [("human", user_input)]})
             final = result["messages"][-1]
+            turn_messages = result["messages"]
+            last_human_index = -1
+            for idx, message in enumerate(turn_messages):
+                if isinstance(message, HumanMessage):
+                    last_human_index = idx
+
             tool_calls_in_turn = []
-            for message in result["messages"]:
+            for message in turn_messages[last_human_index + 1 :]:
                 if getattr(message, "tool_calls", None):
                     tool_calls_in_turn.extend(message.tool_calls)
 
-            logger.info("Turn summary: tool_used=%s | tool_calls=%s", bool(tool_calls_in_turn), json.dumps(tool_calls_in_turn, ensure_ascii=False))
+            tool_names_in_turn = [tc.get("name", "unknown_tool") for tc in tool_calls_in_turn]
+            logger.info(
+                "Turn summary: tool_used=%s | tool_count=%s | tools=%s | tool_calls=%s",
+                bool(tool_calls_in_turn),
+                len(tool_calls_in_turn),
+                json.dumps(tool_names_in_turn, ensure_ascii=False),
+                json.dumps(tool_calls_in_turn, ensure_ascii=False),
+            )
             logger.info("Final output: %s", final.content)
             print(f"\nTravelBuddy: {final.content}")
         except AnthropicNotFoundError:
